@@ -732,6 +732,38 @@ async function sharePage(req, env, url, birdId) {
     .transform(page);
 }
 
+// The game page is one static file that translates itself in the browser. Each language's home (/?lang=xx) is
+// marked here as its own page: its language, a description in that language and a canonical address pointing to
+// itself, so search engines do not take it for a copy of the Turkish home page.
+const HOME_DESC = {
+  tr: 'Bir kuş çiz, herkesin kuşlarıyla aynı gökyüzünde uçsun.',
+  en: 'Draw a bird and watch it fly in one shared sky with everyone\'s birds.',
+  es: 'Dibuja un pájaro y míralo volar en un cielo compartido con los pájaros de todos.',
+  pt: 'Desenhe um pássaro e veja-o voar num céu compartilhado com os pássaros de todos.',
+  fr: 'Dessine un oiseau et regarde-le voler dans un ciel partagé avec les oiseaux de tous.',
+  de: 'Zeichne einen Vogel und sieh ihn mit den Vögeln aller anderen am gemeinsamen Himmel fliegen.',
+  ru: 'Нарисуй птицу, и она полетит в общем небе вместе с птицами других.',
+  ar: 'ارسم طائرًا وشاهده يطير في سماء مشتركة مع طيور الجميع.',
+  zh: '画一只鸟，让它和大家的鸟一起在同一片天空中飞翔。',
+  ja: '鳥を描くと、みんなの鳥と同じ空を飛びます。',
+  id: 'Gambar seekor burung dan lihat ia terbang di langit bersama burung semua orang.',
+};
+async function homePage(req, env, url) {
+  const page = await env.ASSETS.fetch(req);
+  if (!page.ok || !(page.headers.get('content-type') || '').includes('text/html')) return page;
+  const q = url.searchParams.get('lang');
+  const lang = LANGS.includes(q) ? q : 'tr';
+  const canonical = lang === 'tr' ? `${url.origin}/` : `${url.origin}/?lang=${lang}`;
+  const desc = HOME_DESC[lang] || HOME_DESC.tr;
+  return new HTMLRewriter()
+    .on('html', { element(e) { e.setAttribute('lang', lang); if (lang === 'ar') e.setAttribute('dir', 'rtl'); } })
+    .on('meta[name="description"]', { element(e) { e.setAttribute('content', desc); } })
+    .on('meta[property="og:description"]', { element(e) { e.setAttribute('content', desc); } })
+    .on('meta[property="og:url"]', { element(e) { e.setAttribute('content', canonical); } })
+    .on('head', { element(e) { e.append(`<link rel="canonical" href="${esc(canonical)}">`, { html: true }); } })
+    .transform(page);
+}
+
 // Mail sent to kvkk@drawbird.app (Cloudflare Email Routing -> this Worker) lands in the same inbox as "Bize yaz":
 // stored in messages and forwarded to the owner's Telegram. Nothing is sent back; the owner replies from their own address.
 async function receiveEmail(message, env) {
@@ -810,6 +842,7 @@ export default {
     if (url.pathname === '/robots.txt') {
       return secure(new Response(`User-agent: *\nAllow: /\nDisallow: /api\nDisallow: /me$\nDisallow: /flocks\nDisallow: /u/$\nDisallow: /s/$\nSitemap: ${url.origin}/sitemap.xml\n`, { headers: { 'content-type': 'text/plain; charset=utf-8' } }));
     }
+    if (url.pathname === '/' && req.method === 'GET') return secure(await homePage(req, env, url), GAME_ADS);
     return secure(await env.ASSETS.fetch(req), GAME_ADS && url.pathname === '/');
   },
 };
